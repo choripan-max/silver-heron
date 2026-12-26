@@ -1,0 +1,37 @@
+name: Run
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "52 3 * * *"
+permissions:
+  contents: write
+  actions: write
+concurrency: run
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        run: |
+          pip install --quiet cryptography
+          if git fetch --quiet --depth 1 origin results; then git show FETCH_HEAD:state.bin > state.bin; fi
+          python3 run.py ${{ github.event_name != 'schedule' && 'all' || '' }}
+        env:
+          KEY: ${{ secrets.KEY }}
+      - name: Save
+        run: |
+          cd out
+          git init -q -b results
+          git add data.bin state.bin
+          git -c user.name=run -c user.email=run@users.noreply.github.com commit -qm "$(date -u +%F)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" results
+      - name: Keep on
+        if: always()
+        run: gh workflow enable run.yml || true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
